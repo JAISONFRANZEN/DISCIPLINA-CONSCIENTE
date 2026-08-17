@@ -563,4 +563,17 @@ export const slides: Slide[] = [
       </div>
     ),
   },
+  {
+    id: "obrigado",
+    title: "Obrigado",
+    time: "29:30",
+    steps: 1,
+    notes: ["Agradeça e libere a palavra.", "Fim da apresentação."],
+    render: () => (
+      <div className="slide-content slide-enter flex flex-col items-center justify-center bg-void">
+        <span className="mb-10 block h-px w-24 bg-gold/60" />
+        <h2 className="slide-display text-foreground">OBRIGADO</h2>
+      </div>
+    ),
+  },
 ];

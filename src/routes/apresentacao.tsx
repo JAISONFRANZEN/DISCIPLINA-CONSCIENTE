@@ -33,6 +33,10 @@ function fmt(total: number) {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
+const MUSIC_URL = "/audio/ambiente.mp3";
+const MUSIC_VOLUME = 0.18;
+const MUSIC_FADE_MS = 1800;
+
 function Presentation() {
   const [index, setIndex] = useState(0);
   const [step, setStep] = useState(1);
@@ -41,10 +45,71 @@ function Presentation() {
   const [running, setRunning] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [uiVisible, setUiVisible] = useState(true);
+  const [musicOn, setMusicOn] = useState(true);
   const hideRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const musicRef = useRef<HTMLAudioElement>(null);
+  const fadeRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const slide = slides[index] ?? slides[0]!;
   const total = slides.length;
+
+  const fadeMusic = useCallback((target: number, then?: () => void) => {
+    const audio = musicRef.current;
+    if (!audio) return;
+    if (fadeRef.current) clearInterval(fadeRef.current);
+    const steps = 24;
+    const stepMs = MUSIC_FADE_MS / steps;
+    const start = audio.volume;
+    let i = 0;
+    fadeRef.current = setInterval(() => {
+      i += 1;
+      audio.volume = Math.min(1, Math.max(0, start + ((target - start) * i) / steps));
+      if (i >= steps) {
+        if (fadeRef.current) clearInterval(fadeRef.current);
+        fadeRef.current = null;
+        then?.();
+      }
+    }, stepMs);
+  }, []);
+
+  // Só toca após o primeiro clique/tecla do usuário — navegadores bloqueiam
+  // áudio com som antes de uma interação real.
+  const ensureMusicPlaying = useCallback(() => {
+    const audio = musicRef.current;
+    if (!audio || !musicOn || !audio.paused) return;
+    audio.volume = 0;
+    void audio
+      .play()
+      .then(() => fadeMusic(MUSIC_VOLUME))
+      .catch(() => {});
+  }, [musicOn, fadeMusic]);
+
+  const toggleMusic = useCallback(() => {
+    const audio = musicRef.current;
+    const turningOn = !musicOn;
+    if (audio) {
+      if (turningOn) {
+        if (audio.paused) {
+          audio.volume = 0;
+          void audio
+            .play()
+            .then(() => fadeMusic(MUSIC_VOLUME))
+            .catch(() => {});
+        } else {
+          fadeMusic(MUSIC_VOLUME);
+        }
+      } else {
+        fadeMusic(0, () => audio.pause());
+      }
+    }
+    setMusicOn(turningOn);
+  }, [musicOn, fadeMusic]);
+
+  useEffect(() => {
+    return () => {
+      if (fadeRef.current) clearInterval(fadeRef.current);
+    };
+  }, []);
 
   // Posição preservada pelo hash da URL
   useEffect(() => {
@@ -68,14 +133,19 @@ function Presentation() {
   }, [running]);
 
   const next = useCallback(() => {
+    ensureMusicPlaying();
     setStep((s) => {
       if (s < slides[index]!.steps) return s + 1;
-      setIndex((i) => (i < slides.length - 1 ? i + 1 : i));
-      return 1;
+      if (index < slides.length - 1) {
+        setIndex((i) => i + 1);
+        return 1;
+      }
+      return s;
     });
-  }, [index]);
+  }, [index, ensureMusicPlaying]);
 
   const prev = useCallback(() => {
+    ensureMusicPlaying();
     setStep((s) => {
       if (s > 1) return s - 1;
       let restored = 1;
@@ -86,7 +156,7 @@ function Presentation() {
       });
       return restored;
     });
-  }, []);
+  }, [ensureMusicPlaying]);
 
   const toggleFullscreen = useCallback(() => {
     if (document.fullscreenElement) void document.exitFullscreen();
@@ -95,6 +165,7 @@ function Presentation() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      ensureMusicPlaying();
       switch (e.key) {
         case "ArrowRight":
         case "ArrowDown":
@@ -132,6 +203,10 @@ function Presentation() {
             return !v;
           });
           break;
+        case "m":
+        case "M":
+          toggleMusic();
+          break;
         case "r":
         case "R":
           if (window.confirm("Reiniciar o cronômetro?")) {
@@ -149,7 +224,7 @@ function Presentation() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [next, prev, toggleFullscreen, showNotes]);
+  }, [next, prev, toggleFullscreen, showNotes, ensureMusicPlaying, toggleMusic]);
 
   const wake = useCallback(() => {
     setUiVisible(true);
@@ -183,6 +258,8 @@ function Presentation() {
       onTouchStart={wake}
     >
       <h1 className="sr-only">Disciplina Consciente: a arquitetura da ética</h1>
+
+      <audio ref={musicRef} src={MUSIC_URL} loop preload="none" className="hidden" />
 
       <ScaledSlide>
         <div key={slide.id}>{slide.render(step)}</div>
@@ -218,7 +295,14 @@ function Presentation() {
           {String(index + 1).padStart(2, "0")} / {String(total).padStart(2, "0")} · {slide.title}
         </span>
         <span className="flex items-center gap-5 font-mono text-xs tracking-[0.18em] text-muted-foreground/50">
-          <span>← → navegar · N notas · T cronômetro · F tela cheia</span>
+          <span>← → navegar · N notas · T cronômetro · F tela cheia · M música</span>
+          <button
+            type="button"
+            onClick={toggleMusic}
+            className="pointer-events-auto uppercase tracking-[0.22em] text-gold hover:underline"
+          >
+            Música: {musicOn ? "on" : "off"}
+          </button>
           <Link
             to="/audio"
             className="pointer-events-auto uppercase tracking-[0.22em] text-gold hover:underline"
